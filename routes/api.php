@@ -27,6 +27,7 @@ Route::middleware(['auth:sanctum'])->group(function () {
 
     // Route::apiResource('tests', TestController::class);
 
+    Route::get('server-settings', [TestController::class, 'serverSettings']);
     Route::post('tests/import', [TestController::class, 'import']);
     Route::get('tests/{test}/export', [TestController::class, 'export']);
     Route::post('tests/{test}/attempts', [TestAttemptController::class, 'store']);

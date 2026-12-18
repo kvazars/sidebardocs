@@ -97,6 +97,22 @@
                             >
                                 <i class="bi bi-shuffle"></i> Ответы
                             </div>
+                            <div
+                                :class="[
+                                    'badge',
+                                    getTestAvailability(test).available
+                                        ? 'bg-success'
+                                        : 'bg-danger',
+                                    'me-1 mb-1',
+                                ]"
+                            >
+                                <i class="bi bi-calendar-check"></i>
+                                {{
+                                    getTestAvailability(test).available
+                                        ? "Доступен"
+                                        : "Недоступен"
+                                }}
+                            </div>
                             <div class="badge bg-secondary me-1 mb-1">
                                 {{ getQuestionTypesCount(test) }} типов
                             </div>
@@ -112,6 +128,16 @@
                                     calculateTestDuration(test)
                                 }}
                                 мин
+                            </div>
+                            <div>
+                                Доступность:
+                                {{ getTestAvailabilityWindow(test) }}
+                            </div>
+                            <div
+                                v-if="!getTestAvailability(test).available"
+                                class="text-danger"
+                            >
+                                {{ getTestAvailability(test).message }}
                             </div>
                         </div>
                     </div>
@@ -642,6 +668,10 @@ import {
     exportTestToWordWithoutAnswers,
     exportTestToWordWithSeparateAnswers,
 } from "@/utils/exportToWord";
+import {
+    getAvailabilityWindowText,
+    getTestAvailability,
+} from "@/utils/testAvailability";
 
 export default {
     name: "TestManagement",
@@ -655,6 +685,9 @@ export default {
             selectedFile: null,
             error: "",
             tests: [],
+            serverNowMs: Date.now(),
+            serverTimeOffsetMs: 0,
+            serverTimeTimer: null,
             currentExportTest: null, // Текущий тест для экспорта
             showWordOptions: false, // Показывать ли опции Word
             wordExportType: "withAnswers", // Тип экспорта Word
@@ -671,6 +704,15 @@ export default {
     },
     mounted() {
         this.getTests();
+        this.serverTimeTimer = setInterval(() => {
+            this.serverNowMs = Date.now() + this.serverTimeOffsetMs;
+        }, 30000);
+    },
+    beforeUnmount() {
+        if (this.serverTimeTimer) {
+            clearInterval(this.serverTimeTimer);
+            this.serverTimeTimer = null;
+        }
     },
 
     methods: {
@@ -678,8 +720,27 @@ export default {
             this.datasend(`tests/${this.$route.params.id}/get`, "GET").then(
                 (response) => {
                     this.tests = response.data;
+                    this.syncServerClock(this.tests);
                 }
             );
+        },
+        syncServerClock(tests) {
+            const sample = (tests || []).find((test) => test.server_now);
+            if (sample?.server_now) {
+                this.serverTimeOffsetMs =
+                    Date.parse(sample.server_now) - Date.now();
+            }
+            this.serverNowMs = Date.now() + this.serverTimeOffsetMs;
+        },
+        getTestAvailability(test) {
+            return getTestAvailability(
+                test?.settings,
+                this.serverNowMs,
+                test?.server_timezone || "UTC"
+            );
+        },
+        getTestAvailabilityWindow(test) {
+            return getAvailabilityWindowText(test?.settings);
         },
         editTest(testId) {
             this.changeCurrentView("creator", testId);

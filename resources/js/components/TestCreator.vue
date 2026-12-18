@@ -150,6 +150,76 @@
                                     </div>
                                 </div>
 
+                                <div class="col-12">
+                                    <div class="border rounded p-3">
+                                        <div class="d-flex align-items-center mb-3">
+                                            <i class="bi bi-calendar-range me-2 text-primary"></i>
+                                            <strong>Доступность теста для прохождения</strong>
+                                        </div>
+                                        <div class="row g-3 align-items-end">
+                                            <div class="col-md-4">
+                                                <div class="form-check form-switch mb-0">
+                                                    <input
+                                                        :id="`test-available-${test.id || 'new'}`"
+                                                        v-model="test.settings.isAvailable"
+                                                        class="form-check-input"
+                                                        type="checkbox"
+                                                    />
+                                                    <label
+                                                        class="form-check-label"
+                                                        :for="`test-available-${test.id || 'new'}`"
+                                                    >
+                                                        <strong>Разрешить прохождение</strong>
+                                                    </label>
+                                                </div>
+                                            </div>
+                                            <div class="col-md-4">
+                                                <label class="form-label">Доступен с:</label>
+                                                <input
+                                                    v-model="test.settings.availableFrom"
+                                                    type="datetime-local"
+                                                    class="form-control"
+                                                />
+                                            </div>
+                                            <div class="col-md-4">
+                                                <label class="form-label">Доступен по:</label>
+                                                <input
+                                                    v-model="test.settings.availableTo"
+                                                    type="datetime-local"
+                                                    class="form-control"
+                                                />
+                                            </div>
+                                        </div>
+                                        <div class="form-text mt-2">
+                                            Пустые даты — без ограничения по времени.
+                                            Время указывается в часовом поясе сервера:
+                                            <strong>{{ serverTimezone }}</strong>.
+                                        </div>
+                                        <div
+                                            class="small mt-2"
+                                            :class="
+                                                currentTestAvailability.available
+                                                    ? 'text-success'
+                                                    : 'text-danger'
+                                            "
+                                        >
+                                            <i
+                                                class="bi"
+                                                :class="
+                                                    currentTestAvailability.available
+                                                        ? 'bi-check-circle'
+                                                        : 'bi-slash-circle'
+                                                "
+                                            ></i>
+                                            {{
+                                                currentTestAvailability.available
+                                                    ? `Сейчас доступен (${currentAvailabilityWindow})`
+                                                    : currentTestAvailability.message
+                                            }}
+                                        </div>
+                                    </div>
+                                </div>
+
                                 <div class="col-md-6">
                                     <div class="form-check form-switch mb-3">
                                         <input
@@ -1214,6 +1284,11 @@
 <script>
 import bootstrap from "bootstrap/dist/js/bootstrap.bundle.min.js";
 import { confirmAction } from "../utils/uiHelpers";
+import {
+    getAvailabilityWindowText,
+    getTestAvailability,
+    normalizeAvailabilityDateTime,
+} from "../utils/testAvailability";
 export default {
     name: "TestCreator",
     emits: ["error"],
@@ -1233,6 +1308,9 @@ export default {
                     allowRetake: true,
                     allowQuestionNavigation: true,
                     randomQuestionCount: 0,
+                    isAvailable: true,
+                    availableFrom: "",
+                    availableTo: "",
                 },
                 grading: [
                     {
@@ -1254,6 +1332,10 @@ export default {
             loading: false,
             error: "",
             activeQuestionId: null,
+            serverTimezone: "UTC",
+            serverTimeOffsetMs: 0,
+            serverNowMs: Date.now(),
+            serverTimeTimer: null,
         };
     },
     computed: {
@@ -1278,7 +1360,29 @@ export default {
                 errors.push("в вопросах есть ошибки");
             }
 
+            const availableFrom = normalizeAvailabilityDateTime(
+                this.test.settings?.availableFrom
+            );
+            const availableTo = normalizeAvailabilityDateTime(
+                this.test.settings?.availableTo
+            );
+            if (availableFrom && availableTo && availableFrom > availableTo) {
+                errors.push(
+                    "дата окончания доступности раньше даты начала"
+                );
+            }
+
             return errors;
+        },
+        currentTestAvailability() {
+            return getTestAvailability(
+                this.test.settings,
+                this.serverNowMs,
+                this.serverTimezone
+            );
+        },
+        currentAvailabilityWindow() {
+            return getAvailabilityWindowText(this.test.settings);
         },
         totalPoints() {
             return this.test.questions.reduce(
@@ -1337,7 +1441,37 @@ export default {
             },
         },
     },
+    created() {
+        this.loadServerTimeSettings();
+        this.serverTimeTimer = setInterval(() => {
+            this.serverNowMs = Date.now() + this.serverTimeOffsetMs;
+        }, 30000);
+    },
+    beforeUnmount() {
+        if (this.serverTimeTimer) {
+            clearInterval(this.serverTimeTimer);
+            this.serverTimeTimer = null;
+        }
+    },
     methods: {
+        async loadServerTimeSettings() {
+            try {
+                const response = await this.datasend(
+                    "server-settings",
+                    "GET"
+                );
+                if (response?.timezone) {
+                    this.serverTimezone = response.timezone;
+                }
+                if (response?.now) {
+                    this.serverTimeOffsetMs =
+                        Date.parse(response.now) - Date.now();
+                }
+            } catch (error) {
+                this.serverTimezone = this.test?.server_timezone || "UTC";
+            }
+            this.serverNowMs = Date.now() + this.serverTimeOffsetMs;
+        },
         getQuestionTypeLabel(type) {
             const labels = {
                 single: "Одиночный выбор",
@@ -1420,6 +1554,15 @@ export default {
                 const testToEdit = response.data;
                 this.test = JSON.parse(JSON.stringify(testToEdit));
                 this.isEditing = true;
+
+                if (testToEdit.server_timezone) {
+                    this.serverTimezone = testToEdit.server_timezone;
+                }
+                if (testToEdit.server_now) {
+                    this.serverTimeOffsetMs =
+                        Date.parse(testToEdit.server_now) - Date.now();
+                    this.serverNowMs = Date.now() + this.serverTimeOffsetMs;
+                }
 
                 this.normalizeTestData(this.test);
 
@@ -1984,6 +2127,9 @@ export default {
                     allowRetake: true,
                     allowQuestionNavigation: true,
                     randomQuestionCount: 0,
+                    isAvailable: true,
+                    availableFrom: "",
+                    availableTo: "",
                 },
                 grading: [
                     {
@@ -2132,6 +2278,9 @@ export default {
                     allowRetake: true,
                     allowQuestionNavigation: true,
                     randomQuestionCount: 0,
+                    isAvailable: true,
+                    availableFrom: "",
+                    availableTo: "",
                 };
             }
             if (test.settings.showCorrectAnswersAfterFinish === undefined) {
@@ -2146,6 +2295,16 @@ export default {
             if (test.settings.randomQuestionCount === undefined) {
                 test.settings.randomQuestionCount = 0;
             }
+            if (test.settings.isAvailable === undefined) {
+                test.settings.isAvailable = true;
+            }
+            test.settings.isAvailable = test.settings.isAvailable !== false;
+            test.settings.availableFrom = normalizeAvailabilityDateTime(
+                test.settings.availableFrom
+            );
+            test.settings.availableTo = normalizeAvailabilityDateTime(
+                test.settings.availableTo
+            );
 
             if (!test.grading || test.grading.length === 0) {
                 test.grading = [

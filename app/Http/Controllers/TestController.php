@@ -5,6 +5,7 @@ namespace App\Http\Controllers;
 use App\Models\Test;
 use App\Models\Tree;
 use App\Models\Question;
+use Carbon\Carbon;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Auth;
@@ -25,11 +26,29 @@ class TestController extends Controller
     public function testTree(Tree $tree_id)
     {
         $tests = Test::with('questions')->where("tree_id", $tree_id->id)->get();
-        if (!$this->canManageTests($tree_id)) {
-            $tests = $tests->map(fn(Test $test) => $this->sanitizeTestForAttempt($test));
-        }
+        $canManage = $this->canManageTests($tree_id);
+        $timezone = (string) config('app.timezone', 'UTC');
+        $now = now($timezone);
+
+        $tests = $tests->map(function (Test $test) use ($canManage, $timezone, $now) {
+            if (!$canManage) {
+                $test = $this->sanitizeTestForAttempt($test);
+            }
+
+            return $this->attachAvailabilityMetadata($test, $timezone, $now);
+        });
 
         return response()->json(['data' => $tests]);
+    }
+
+    public function serverSettings()
+    {
+        $timezone = (string) config('app.timezone', 'UTC');
+
+        return response()->json([
+            'timezone' => $timezone,
+            'now' => now($timezone)->toIso8601String(),
+        ]);
     }
 
     public function store(Request $request)
@@ -66,10 +85,14 @@ class TestController extends Controller
 
         $tree = Tree::find($test->tree_id);
         if (!$this->canManageTests($tree)) {
-            return response()->json(['data' => $this->sanitizeTestForAttempt($test)]);
+            $test = $this->sanitizeTestForAttempt($test);
         }
 
-        return response()->json(['data' => $test]);
+        $timezone = (string) config('app.timezone', 'UTC');
+
+        return response()->json([
+            'data' => $this->attachAvailabilityMetadata($test, $timezone, now($timezone)),
+        ]);
     }
 
 
@@ -321,6 +344,34 @@ class TestController extends Controller
 
     private function buildTestSettings(array $settings = []): array
     {
+        $timezone = (string) config('app.timezone', 'UTC');
+        $availableFrom = $this->normalizeAvailabilityDate(
+            $settings['availableFrom'] ?? null,
+            'settings.availableFrom'
+        );
+        $availableTo = $this->normalizeAvailabilityDate(
+            $settings['availableTo'] ?? null,
+            'settings.availableTo'
+        );
+
+        if (
+            $availableFrom !== null &&
+            $availableTo !== null &&
+            Carbon::parse($availableFrom, $timezone)->gte(Carbon::parse($availableTo, $timezone))
+        ) {
+            throw ValidationException::withMessages([
+                'settings.availableTo' => 'Дата и время окончания должны быть позже даты и времени начала.',
+            ]);
+        }
+
+        $isAvailableValue = $settings['isAvailable'] ?? true;
+        if (is_bool($isAvailableValue)) {
+            $isAvailable = $isAvailableValue;
+        } else {
+            $filtered = filter_var($isAvailableValue, FILTER_VALIDATE_BOOLEAN, FILTER_NULL_ON_FAILURE);
+            $isAvailable = $filtered === null ? true : $filtered;
+        }
+
         return [
             'shuffleQuestions' => (bool) data_get($settings, 'shuffleQuestions', false),
             'shuffleAnswers' => (bool) data_get($settings, 'shuffleAnswers', false),
@@ -328,7 +379,47 @@ class TestController extends Controller
             'allowRetake' => (bool) data_get($settings, 'allowRetake', true),
             'allowQuestionNavigation' => (bool) data_get($settings, 'allowQuestionNavigation', true),
             'randomQuestionCount' => max(0, min(10000, (int) data_get($settings, 'randomQuestionCount', 0))),
+            'isAvailable' => $isAvailable,
+            'availableFrom' => $availableFrom,
+            'availableTo' => $availableTo,
         ];
+    }
+
+    private function normalizeAvailabilityDate(mixed $value, string $field): ?string
+    {
+        if ($value === null || $value === '') {
+            return null;
+        }
+
+        if (!is_string($value)) {
+            throw ValidationException::withMessages([
+                $field => 'Некорректная дата доступности теста.',
+            ]);
+        }
+
+        $timezone = (string) config('app.timezone', 'UTC');
+
+        try {
+            $date = Carbon::parse(trim($value), $timezone);
+        } catch (\Throwable $e) {
+            throw ValidationException::withMessages([
+                $field => 'Некорректная дата доступности теста.',
+            ]);
+        }
+
+        return $date->setTimezone($timezone)->format('Y-m-d\TH:i');
+    }
+
+    private function attachAvailabilityMetadata(Test $test, string $timezone, Carbon $now): Test
+    {
+        $availability = $test->availabilityState($now);
+
+        $test->setAttribute('server_timezone', $timezone);
+        $test->setAttribute('server_now', $now->toIso8601String());
+        $test->setAttribute('available_now', $availability['available']);
+        $test->setAttribute('availability_message', $availability['message']);
+
+        return $test;
     }
 
     private function canManageTests(?Tree $tree): bool

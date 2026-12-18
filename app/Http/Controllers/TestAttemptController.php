@@ -18,6 +18,12 @@ class TestAttemptController extends Controller
         ]);
 
         $test->load('questions');
+        if (!$test->isAvailableNow()) {
+            $availability = $test->availabilityState();
+            throw ValidationException::withMessages([
+                'test_id' => $availability['message'] ?: 'Тест сейчас недоступен для прохождения.',
+            ]);
+        }
         $this->ensureAttemptIsAllowed($test, $validated['user_name'] ?? null);
 
         $questionIds = $this->selectQuestionIdsForAttempt($test);
@@ -74,6 +80,8 @@ class TestAttemptController extends Controller
             'grading' => $test->grading,
             'tree_id' => $test->tree_id,
             '_bankQuestionCount' => $test->questions->count(),
+            'server_timezone' => (string) config('app.timezone', 'UTC'),
+            'server_now' => now((string) config('app.timezone', 'UTC'))->toIso8601String(),
             'questions' => $questions,
         ];
     }

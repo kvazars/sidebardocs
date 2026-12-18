@@ -234,6 +234,7 @@
                         class="test-card card h-100"
                         :class="{
                             'opacity-75': isRetakeBlockedForCurrentUser(test),
+                            'test-unavailable': !getTestAvailability(test).available,
                         }"
                         @click="selectTest(test)"
                     >
@@ -295,6 +296,25 @@
                                 >
                                     <i class="bi bi-arrow-repeat"></i>
                                     Повторное прохождение отключено
+                                </small>
+                                <small
+                                    v-if="!getTestAvailability(test).available"
+                                    class="text-danger d-block mt-1"
+                                >
+                                    <i class="bi bi-slash-circle"></i>
+                                    {{ getTestAvailability(test).message }}
+                                </small>
+                                <small
+                                    v-else-if="
+                                        test.settings?.isAvailable !== false &&
+                                        (test.settings?.availableFrom ||
+                                            test.settings?.availableTo)
+                                    "
+                                    class="text-muted d-block mt-1"
+                                >
+                                    <i class="bi bi-calendar-range"></i>
+                                    Доступен:
+                                    {{ getTestAvailabilityWindow(test) }}
                                 </small>
                             </div>
                         </div>
@@ -986,6 +1006,10 @@
 
 <script>
 import { confirmAction } from "../utils/uiHelpers";
+import {
+    getAvailabilityWindowText,
+    getTestAvailability as resolveTestAvailability,
+} from "../utils/testAvailability";
 
 export default {
     name: "TestRunner",
@@ -1024,6 +1048,10 @@ export default {
             showFinishConfirm: false,
             completedAttemptResult: null,
             currentAttemptId: null,
+            serverTimezone: "UTC",
+            serverTimeOffsetMs: 0,
+            serverNowMs: Date.now(),
+            serverTimeTimer: null,
         };
     },
     computed: {
@@ -1286,11 +1314,17 @@ export default {
         document.addEventListener("keydown", this.handleKeydown);
         window.addEventListener("beforeunload", this.handleBeforeUnload);
 
+        this.syncServerClock(this.tests);
+        this.serverTimeTimer = setInterval(() => {
+            this.serverNowMs = Date.now() + this.serverTimeOffsetMs;
+        }, 30000);
+
         this.checkForSavedTest();
     },
     watch: {
         tests: {
             handler() {
+                this.syncServerClock(this.tests);
                 this.checkForSavedTest();
             },
             deep: true,
@@ -1301,6 +1335,27 @@ export default {
     },
 
     methods: {
+        syncServerClock(tests) {
+            const sample = (tests || []).find((test) => test.server_now);
+            if (sample?.server_now) {
+                if (sample.server_timezone) {
+                    this.serverTimezone = sample.server_timezone;
+                }
+                this.serverTimeOffsetMs =
+                    Date.parse(sample.server_now) - Date.now();
+            }
+            this.serverNowMs = Date.now() + this.serverTimeOffsetMs;
+        },
+        getTestAvailability(test) {
+            return resolveTestAvailability(
+                test?.settings,
+                this.serverNowMs,
+                test?.server_timezone || this.serverTimezone || "UTC"
+            );
+        },
+        getTestAvailabilityWindow(test) {
+            return getAvailabilityWindowText(test?.settings);
+        },
         randomSubsetCount(test) {
             if (!test?.settings) return 0;
             const n = parseInt(test.settings.randomQuestionCount, 10);
@@ -1859,6 +1914,12 @@ export default {
                     console.error("Ошибка проверки сохраненного теста:", e);
                 }
             }
+            const availability = this.getTestAvailability(test);
+            if (!availability.available) {
+                this.showToast(availability.message, "warning");
+                return;
+            }
+
             this.selectedTest = JSON.parse(JSON.stringify(test));
             this.normalizeTestSettings(this.selectedTest);
             this.userName = "";
@@ -1916,6 +1977,12 @@ export default {
                 }
 
                 // Иначе начинаем новый тест (старый прогресс не смешиваем с новой попыткой)
+                const availability = this.getTestAvailability(this.selectedTest);
+                if (!availability.available) {
+                    this.userName = "";
+                    this.showToast(availability.message, "warning");
+                    return;
+                }
                 localStorage.removeItem("testProgress");
                 this.savedTestState = null;
 
@@ -1943,10 +2010,15 @@ export default {
                 this.currentAttemptId = attempt.attempt_id;
                 this.selectedTest = JSON.parse(JSON.stringify(attempt.test));
                 this.normalizeTestSettings(this.selectedTest);
+                this.syncServerClock([this.selectedTest]);
                 return true;
             } catch (error) {
+                const serverMessage = error?.payload?.errors
+                    ? Object.values(error.payload.errors).flat()[0]
+                    : error?.message;
                 this.showToast(
-                    "Не удалось начать тест. Попробуйте обновить страницу.",
+                    serverMessage ||
+                        "Не удалось начать тест. Попробуйте обновить страницу.",
                     "error"
                 );
                 return false;
@@ -3682,6 +3754,10 @@ export default {
             clearInterval(this.autoSaveTimer);
             this.autoSaveTimer = null;
         }
+        if (this.serverTimeTimer) {
+            clearInterval(this.serverTimeTimer);
+            this.serverTimeTimer = null;
+        }
 
         // Сохраняем при размонтировании компонента
         if (this.selectedTest && this.userName) {
@@ -3698,6 +3774,10 @@ export default {
 .test-card:hover {
     border-color: #0d6efd;
     box-shadow: 0 4px 15px rgba(0, 0, 0, 0.1);
+}
+
+.test-card.test-unavailable {
+    cursor: not-allowed;
 }
 
 .timer-warning {

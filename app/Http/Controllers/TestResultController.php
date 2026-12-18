@@ -62,6 +62,12 @@ class TestResultController extends Controller
 
         $test = Test::with('questions')->findOrFail($validated['test_id']);
         $attempt = $this->resolveAttemptForSubmission($validated, $test);
+        if (!$attempt && !$test->isAvailableNow()) {
+            $availability = $test->availabilityState();
+            throw ValidationException::withMessages([
+                'test_id' => $availability['message'] ?: 'Тест сейчас недоступен для прохождения.',
+            ]);
+        }
         $userName = $attempt ? $attempt->user_name : ($validated['user_name'] ?? null);
         if (!$attempt && $this->requiresServerAttempt($test)) {
             throw ValidationException::withMessages([
