@@ -8,6 +8,7 @@ use App\Models\Content;
 use App\Models\Tree;
 use App\Models\User;
 use App\Models\UserGroups;
+use App\Support\HomepageData;
 
 class UserBootstrapService
 {
@@ -16,8 +17,8 @@ class UserBootstrapService
     public function buildForUser(User $user): array
     {
         $role = $user->role;
-        $about = About::first();
-        $content = Content::first();
+        $about = HomepageData::about();
+        $content = HomepageData::content();
         $tree = null;
 
         switch ($role) {

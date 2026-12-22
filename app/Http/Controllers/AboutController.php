@@ -6,6 +6,7 @@ use App\Models\About;
 use App\Http\Requests\StoreAboutRequest;
 use App\Http\Requests\UpdateAboutRequest;
 use App\Models\Content;
+use App\Support\HomepageData;
 use Illuminate\Support\Facades\Storage;
 use Intervention\Image\Laravel\Facades\Image;
 use Illuminate\Support\Str;
@@ -39,6 +40,7 @@ class AboutController extends Controller
         }
         $about->save();
         Content::where("id", 1)->update(['data' => $request->data]);
+        HomepageData::forget();
         return response()->json(['success' => true, 'message' => 'Успешно обновлено']);
     }
 }

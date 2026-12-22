@@ -8,6 +8,7 @@ use App\Models\Available;
 use App\Models\Content;
 use App\Models\Tree;
 use App\Services\UserBootstrapService;
+use App\Support\HomepageData;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 
@@ -15,8 +16,8 @@ class TreeController extends Controller
 {
     public function index()
     {
-        $about = About::first();
-        $content = Content::first();
+        $about = HomepageData::about();
+        $content = HomepageData::content();
         return response()->json(['success' => true, 'menu' => [], "about" => $about, "content" => $content]);
     }
 
