@@ -4,6 +4,7 @@ namespace App\Http\Controllers;
 
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Http;
+use Illuminate\Support\Facades\Log;
 use Throwable;
 
 class LlmController extends Controller
@@ -23,8 +24,8 @@ class LlmController extends Controller
         if (!$endpoint) {
             return response()->json([
                 'success' => false,
-                'message' => 'LLM endpoint is not configured',
-            ], 500);
+                'message' => 'LLM-сервис не настроен',
+            ], 503);
         }
 
         $payload = [
@@ -48,12 +49,14 @@ class LlmController extends Controller
                     'json' => $payload,
                 ]);
         } catch (Throwable $exception) {
-            report($exception);
+            Log::warning('LLM-сервис недоступен: ' . $exception->getMessage(), [
+                'url' => $endpoint,
+            ]);
 
             return response()->json([
                 'success' => false,
-                'message' => 'Не удалось связаться с LLM-сервисом',
-            ], 502);
+                'message' => 'LLM-сервис временно недоступен. Попробуйте позже.',
+            ], 503);
         }
 
         if (!$upstream->successful()) {
@@ -95,7 +98,7 @@ class LlmController extends Controller
                     $this->flushStream();
                 }
             } catch (Throwable $exception) {
-                report($exception);
+                Log::warning('Ошибка потока LLM: ' . $exception->getMessage());
             }
         }, 200, [
             'Content-Type' => 'text/plain; charset=UTF-8',

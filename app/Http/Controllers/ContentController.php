@@ -97,17 +97,46 @@ class ContentController extends Controller
 
     public function saveImageByUrl(Request $request)
     {
-        $dirshort = "contentImages/" . Auth::user()->id;
-        Storage::disk('public')->makeDirectory($dirshort);
+        $url = trim((string) $request->input('url'));
+        $scheme = strtolower((string) parse_url($url, PHP_URL_SCHEME));
 
-        $path   = Image::read(file_get_contents($request->url));
-        $resize = $path->scaleDown(1024, 1024)->toWebp(100);
+        if (!in_array($scheme, ['http', 'https'], true)) {
+            return response()->json([
+                'success' => 0,
+                'message' => 'Можно загрузить изображение только по http/https ссылке',
+            ], 422);
+        }
 
-        $name = Str::random(40) . ".webp";
-        $pathshort = $dirshort . '/' . $name;
+        try {
+            $contents = @file_get_contents($url, false, stream_context_create([
+                'http' => ['timeout' => 10],
+            ]));
 
-        Storage::disk("public")->put($pathshort, $resize->toString());
-        return response()->json(['success' => 1, 'file' => ['url' => asset("storage/{$pathshort}")]], 200);
+            if ($contents === false) {
+                throw new \RuntimeException('Не удалось получить файл по ссылке');
+            }
+
+            $dirshort = "contentImages/" . Auth::user()->id;
+            Storage::disk('public')->makeDirectory($dirshort);
+
+            $path = Image::read($contents);
+            $resize = $path->scaleDown(1024, 1024)->toWebp(100);
+
+            $name = Str::random(40) . ".webp";
+            $pathshort = $dirshort . '/' . $name;
+
+            Storage::disk("public")->put($pathshort, $resize->toString());
+            return response()->json(['success' => 1, 'file' => ['url' => asset("storage/{$pathshort}")]], 200);
+        } catch (\Throwable $e) {
+            \Log::warning('Не удалось сохранить изображение по ссылке: ' . $e->getMessage(), [
+                'url' => $url,
+            ]);
+
+            return response()->json([
+                'success' => 0,
+                'message' => 'Не удалось загрузить изображение по ссылке',
+            ], 422);
+        }
     }
 
     public function saveResource(ResourceSaveRequest $request)

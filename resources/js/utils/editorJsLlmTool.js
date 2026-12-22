@@ -294,9 +294,10 @@ export default class EditorJsLlmTool {
                 setStatus: (type, message) => this.setStatus(type, message),
             });
         } catch (error) {
-            if (!this.status.textContent) {
-                this.setStatus("error", error?.message || "Ошибка генерации");
-            }
+            this.setStatus(
+                "error",
+                error?.message || "Ошибка генерации"
+            );
         } finally {
             this.button.disabled = false;
         }

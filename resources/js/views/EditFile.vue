@@ -436,7 +436,7 @@ export default {
                 });
             } catch (error) {
                 const networkError = new Error(
-                    "Не удалось получить ответ от LLM-сервиса"
+                    "LLM-сервис временно недоступен. Попробуйте позже."
                 );
                 networkError.cause = error;
                 throw networkError;
@@ -932,8 +932,38 @@ export default {
         },
 
         async uploadEditorImageByUrl(url) {
+            const value = String(url || "").trim();
+
+            if (/^(blob:|data:image\/)/i.test(value)) {
+                try {
+                    const response = await fetch(value);
+                    const blob = await response.blob();
+                    const mime = blob.type || "image/png";
+                    const extension =
+                        mime.split("/")[1]?.split("+")[0] || "png";
+                    const file = new File(
+                        [blob],
+                        `image-${Date.now()}.${extension}`,
+                        { type: mime }
+                    );
+                    return await this.uploadEditorImageByFile(file);
+                } catch (e) {
+                    console.error("Ошибка загрузки изображения:", e);
+                }
+            }
+
+            if (!/^https?:\/\//i.test(value)) {
+                this.showToast(
+                    "Локальное изображение недоступно серверу. Сохраните его как файл или вставьте через кнопку выбора изображения.",
+                    "warning"
+                );
+                return { success: 0 };
+            }
+
             try {
-                return await this.datasend("saveImageByUrl", "POST", { url });
+                return await this.datasend("saveImageByUrl", "POST", {
+                    url: value,
+                });
             } catch (e) {
                 this.showToast(
                     getErrorMessage(e, "Ошибка загрузки изображения по ссылке"),
