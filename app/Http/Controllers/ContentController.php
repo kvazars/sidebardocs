@@ -774,7 +774,7 @@ class ContentController extends Controller
         $files = $this->collectFilesFromBlocks($dataBlocks);
 
         $tempDir = storage_path('app/temp/export_' . uniqid());
-        File::makeDirectory($tempDir, 0755, true);
+        $this->ensureDirectoryExists($tempDir);
 
         try {
             $filePaths = [];
@@ -953,7 +953,7 @@ class ContentController extends Controller
     private function extractImportArchive($file)
     {
         $tempDir = storage_path('app/temp/import_' . uniqid());
-        File::makeDirectory($tempDir, 0755, true);
+        $this->ensureDirectoryExists($tempDir);
 
         try {
             $zip = new ZipArchive();
@@ -1177,7 +1177,7 @@ class ContentController extends Controller
                     }
                     $relativePath = 'files/' . $filename;
                     $tempPath = $tempDir . '/' . $relativePath;
-                    File::makeDirectory(dirname($tempPath), 0755, true);
+                    $this->ensureDirectoryExists(dirname($tempPath));
                     File::put($tempPath, $content);
                     return $relativePath;
                 }
@@ -1198,7 +1198,7 @@ class ContentController extends Controller
 
             $relativePath = 'files/' . $filename;
             $tempPath = $tempDir . '/' . $relativePath;
-            File::makeDirectory(dirname($tempPath), 0755, true);
+            $this->ensureDirectoryExists(dirname($tempPath));
             File::copy($fullPath, $tempPath);
 
             return $relativePath;
@@ -1265,7 +1265,7 @@ class ContentController extends Controller
             $savePath = 'uploads/' . date('Y/m/d');
             $fullSavePath = storage_path('app/public/' . $savePath);
 
-            File::makeDirectory($fullSavePath, 0755, true);
+            $this->ensureDirectoryExists($fullSavePath);
 
             $destination = $fullSavePath . '/' . $newFilename;
             File::copy($sourcePath, $destination);
@@ -1274,6 +1274,20 @@ class ContentController extends Controller
         } catch (\Exception $e) {
             \Log::error('Error saving imported file: ' . $e->getMessage());
             return null;
+        }
+    }
+
+    private function ensureDirectoryExists(string $path): void
+    {
+        if (File::isDirectory($path)) {
+            return;
+        }
+
+        // force=true подавляет гонку mkdir() между параллельными импортами.
+        File::makeDirectory($path, 0755, true, true);
+
+        if (!File::isDirectory($path)) {
+            throw new \RuntimeException('Не удалось создать директорию: ' . $path);
         }
     }
 
