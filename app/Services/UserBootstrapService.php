@@ -41,9 +41,7 @@ class UserBootstrapService
                     $sourceTree = Tree::whereIn('id', $all)
                         ->whereIn('user_id', User::pluck('id')->toArray())
                         ->get();
-                    $users = User::whereIn('id', $sourceTree->pluck('user_id')->toArray())
-                        ->get()
-                        ->keyBy('id');
+                    $users = $this->getUsersByIdsSorted($sourceTree->pluck('user_id')->toArray());
                     $userArray = [];
 
                     foreach ($users as $manager) {
@@ -73,7 +71,7 @@ class UserBootstrapService
 
             case 'admin':
                 $tree = Tree::whereIn('user_id', User::pluck('id')->toArray())->get();
-                $users = User::whereIn('id', $tree->pluck('user_id')->toArray())->get()->keyBy('id');
+                $users = $this->getUsersByIdsSorted($tree->pluck('user_id')->toArray());
                 $userArray = [];
 
                 foreach ($users as $manager) {
@@ -124,9 +122,7 @@ class UserBootstrapService
                     $sourceTree = Tree::whereIn('id', $all)
                         ->whereIn('user_id', User::pluck('id')->toArray())
                         ->get();
-                    $users = User::whereIn('id', $sourceTree->pluck('user_id')->toArray())
-                        ->get()
-                        ->keyBy('id');
+                    $users = $this->getUsersByIdsSorted($sourceTree->pluck('user_id')->toArray());
                     $userArray = [];
 
                     foreach ($users as $manager) {
@@ -180,6 +176,25 @@ class UserBootstrapService
             'about' => $about,
             'content' => $content,
         ];
+    }
+
+    protected function getUsersByIdsSorted(array $ids)
+    {
+        $users = User::whereIn('id', array_values(array_unique($ids)))->get();
+
+        if (class_exists(\Collator::class)) {
+            $collator = new \Collator('ru_RU');
+            $users = $users->sort(function ($left, $right) use ($collator) {
+                return $collator->compare((string) $left->name, (string) $right->name);
+            });
+        } else {
+            $users = $users->sortBy(
+                fn($user) => mb_strtolower((string) $user->name, 'UTF-8'),
+                SORT_STRING
+            );
+        }
+
+        return $users->keyBy('id');
     }
 
     protected function uploadTree(array $childTree): array

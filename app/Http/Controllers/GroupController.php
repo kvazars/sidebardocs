@@ -17,8 +17,8 @@ class GroupController extends Controller
     {
         return [
             "groups" => GetGroupsResource::collection(Group::with("users")->get()->sortBy("name")),
-            "ceo" => User::withTrashed()->where("role", "ceo")->get(),
-            "admin" => User::withTrashed()->where("role", "admin")->get(),
+            "ceo" => User::withTrashed()->where("role", "ceo")->orderBy("name")->get(),
+            "admin" => User::withTrashed()->where("role", "admin")->orderBy("name")->get(),
             "system" => About::find(1)
         ];
     }

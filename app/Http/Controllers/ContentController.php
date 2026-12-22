@@ -684,7 +684,7 @@ class ContentController extends Controller
             $files = Tree::where('user_id', Auth::user()->id)->where('type', 'file')->with(['child', 'parent', 'available'])->withTrashed();
         } else {
             $files = Tree::where('type', 'file')->with(['child', 'user', 'parent', 'available'])->withTrashed();
-            $users = User::where('role', '!=', 'user')->get(['id', 'name']);
+            $users = User::where('role', '!=', 'user')->orderBy('name')->get(['id', 'name']);
         }
 
         $group = Group::get()->sortBy("name");
