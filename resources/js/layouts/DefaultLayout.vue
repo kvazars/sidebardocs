@@ -524,7 +524,12 @@ export default {
                     }
                 })
                 .catch((error) => {
-                    this.showToast("Не удалось сохранить папку", "danger");
+                    this.showToast(
+                        error?.payload?.message ||
+                            error?.message ||
+                            "Не удалось сохранить папку",
+                        "danger"
+                    );
                 });
         },
         openSearchModal() {

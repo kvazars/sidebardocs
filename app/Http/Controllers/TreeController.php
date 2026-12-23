@@ -7,6 +7,7 @@ use App\Models\About;
 use App\Models\Available;
 use App\Models\Content;
 use App\Models\Tree;
+use App\Models\User;
 use App\Services\UserBootstrapService;
 use App\Support\HomepageData;
 use Illuminate\Http\Request;
@@ -97,16 +98,35 @@ class TreeController extends Controller
             }
             $user = explode("user_", $request->tree_id);
             $user1 = count($user) > 1 ? $user[1] : ($request->tree_id == 'new' ? Auth::user()->id : Tree::where('id', $request->tree_id)->first()->user_id);
+            $isRootLevel = $request->tree_id == 'new' || count($user) > 1;
+
+            if ($isRootLevel) {
+                $owner = User::find($user1);
+                if ($owner && $this->normalizeFolderName($request->name) === $this->normalizeFolderName($owner->name)) {
+                    return response()->json([
+                        'success' => false,
+                        'message' => 'Нельзя создавать внутри папки менеджера ещё одну папку с его именем. Добавляйте материалы сразу в существующую папку.',
+                    ], 422);
+                }
+            }
+
             $position = Tree::where("tree_id", $request->tree_id == 'new' ? null : $request->tree_id)->count();
             Tree::create([
                 "name" => $request->name,
-                'tree_id' => $request->tree_id == 'new' || count($user) > 1  ? null : $request->tree_id,
+                'tree_id' => $isRootLevel ? null : $request->tree_id,
                 'user_id' => $user1,
                 'position' => $position,
                 'type' => 'folder',
             ]);
             return response()->json(['success' => true, 'message' => 'Новая папка успешно создана']);
         }
+    }
+    private function normalizeFolderName($name): string
+    {
+        $name = mb_strtolower(trim((string) $name), 'UTF-8');
+        $name = str_replace('ё', 'е', $name);
+
+        return preg_replace('/[^\p{L}\p{N}]+/u', '', $name) ?? '';
     }
     public function delete($del)
     {
