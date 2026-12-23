@@ -19,7 +19,10 @@ use Illuminate\Support\Facades\Storage;
 use Intervention\Image\Laravel\Facades\Image;
 use App\Models\Test;
 use App\Models\Question;
+use App\Support\HomepageData;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\File;
+use Laravel\Sanctum\PersonalAccessToken;
 use ZipArchive;
 use Illuminate\Support\Str;
 
@@ -373,6 +376,7 @@ class ContentController extends Controller
             'content_updated' => 0,
             'broken_refs_removed' => 0,
             'files_deleted' => 0,
+            'expired_tokens_deleted' => 0,
         ];
 
         $physicalFiles = $this->collectManagedFiles();
@@ -435,16 +439,29 @@ class ContentController extends Controller
             }
         }
 
+        $stats['expired_tokens_deleted'] = PersonalAccessToken::query()
+            ->whereNotNull('expires_at')
+            ->where('expires_at', '<', now())
+            ->delete();
+
         Artisan::call('route:clear');
         Artisan::call('cache:clear');
+
+        HomepageData::forget();
+        try {
+            Cache::store('file')->forget('sanctum_expired_tokens_prune');
+        } catch (\Throwable $e) {
+            // Файловый кэш недоступен — пропускаем.
+        }
 
         return response()->json([
             'success' => true,
             'message' => sprintf(
-                'Кэш очищен. Обновлено файлов: %d, удалено битых ссылок: %d, удалено лишних файлов: %d',
+                'Кэш очищен. Обновлено файлов: %d, удалено битых ссылок: %d, удалено лишних файлов: %d, удалено истёкших токенов: %d',
                 $stats['content_updated'],
                 $stats['broken_refs_removed'],
-                $stats['files_deleted']
+                $stats['files_deleted'],
+                $stats['expired_tokens_deleted']
             ),
             'stats' => $stats,
         ]);

@@ -60,7 +60,11 @@ class UserController extends Controller
     {
         $user = User::where('login', $request->login)->first();
         if ($user && Hash::check($request->password, $user->password)) {
-            $token = $user->createToken('api');
+            $token = $user->createToken(
+                'api',
+                ['*'],
+                now()->addDays((int) config('sanctum.token_ttl_days', 7))
+            );
             $bootstrap = $userBootstrapService->buildForUser($user);
 
             return response()->json([
@@ -95,7 +99,11 @@ class UserController extends Controller
             ], 404);
         }
 
-        $token = $user->createToken('admin-impersonation');
+        $token = $user->createToken(
+            'admin-impersonation',
+            ['*'],
+            now()->addDays((int) config('sanctum.token_ttl_days', 7))
+        );
         return response()->json([
             'success' => true,
             'token' => $token->plainTextToken,

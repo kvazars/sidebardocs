@@ -615,6 +615,10 @@
                     Удалено лишних файлов:
                     <strong>{{ cacheCleanupStats.files_deleted }}</strong>
                 </p>
+                <p class="mb-1">
+                    Удалено истёкших токенов:
+                    <strong>{{ cacheCleanupStats.expired_tokens_deleted || 0 }}</strong>
+                </p>
             </div>
         </CModalBody>
         <CModalFooter>

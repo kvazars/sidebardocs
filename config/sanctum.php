@@ -44,9 +44,14 @@ return [
     | considered expired. This will override any values set in the token's
     | "expires_at" attribute, but first-party sessions are not affected.
     |
+    | Срок действия задается через expires_at при создании токена и
+    | продлевается автоматически при каждом использовании.
+    |
     */
 
-    'expiration' => 10080,
+    'expiration' => null,
+
+    'token_ttl_days' => 7,
 
     /*
     |--------------------------------------------------------------------------
